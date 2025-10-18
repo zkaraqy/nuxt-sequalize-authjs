@@ -1,0 +1,175 @@
+import GoogleProvider from 'next-auth/providers/google'
+import { NuxtAuthHandler } from '#auth'
+import { config } from 'dotenv'
+import { sequelize } from '~~/server/plugins/sequelize.server'
+import SequelizeAdapter from "@auth/sequelize-adapter"
+import { DataTypes, UUIDV4 } from "sequelize"
+
+config()
+export default NuxtAuthHandler({
+  secret: process.env.NEXTAUTH_SECRET ?? process.env.SECRET_KEY,
+  debug: process.env.NODE_ENV === 'development',
+  providers: [
+    // @ts-expect-error Use .default here for it to work during SSR.
+    GoogleProvider.default({
+      clientId: process.env.GOOGLE_CLIENT_ID,
+      clientSecret: process.env.GOOGLE_CLIENT_SECRET,
+      authorization: {
+        params: {
+          prompt: "consent",
+          access_type: "offline",
+          response_type: "code"
+        }
+      }
+    })
+  ],
+  adapter: SequelizeAdapter(sequelize, {
+    synchronize: false,
+    models: {
+      User: sequelize.define("users", {
+        id: {
+          type: DataTypes.STRING,
+          primaryKey: true,
+          defaultValue: UUIDV4
+        },
+        name: DataTypes.STRING,
+        email: DataTypes.STRING,
+        emailVerified: {
+          type: DataTypes.DATE,
+          field: 'email_verified'
+        },
+        image: DataTypes.STRING
+      }, {
+        underscored: true,
+        timestamps: true
+      }),
+      Account: sequelize.define("accounts", {
+        id: {
+          type: DataTypes.STRING,
+          primaryKey: true,
+          defaultValue: UUIDV4
+        },
+        type: DataTypes.STRING,
+        provider: DataTypes.STRING,
+        providerAccountId: {
+          type: DataTypes.STRING,
+          field: 'provider_account_id'
+        },
+        refresh_token: DataTypes.TEXT,
+        access_token: DataTypes.TEXT,
+        expires_at: DataTypes.INTEGER,
+        token_type: DataTypes.STRING,
+        scope: DataTypes.STRING,
+        id_token: DataTypes.TEXT,
+        session_state: DataTypes.STRING,
+        userId: {
+          type: DataTypes.STRING,
+          field: 'user_id'
+        }
+      }, {
+        underscored: true,
+        timestamps: true
+      }),
+      Session: sequelize.define("sessions", {
+        id: {
+          type: DataTypes.STRING,
+          primaryKey: true,
+          defaultValue: UUIDV4
+        },
+        expires: {
+          type: DataTypes.DATE,
+          allowNull: false
+        },
+        sessionToken: {
+          type: DataTypes.STRING,
+          field: 'session_token',
+          unique: true
+        },
+        userId: {
+          type: DataTypes.STRING,
+          field: 'user_id'
+        }
+      }, {
+        underscored: true,
+        timestamps: true,
+        hooks: {
+          beforeCreate: (session: any) => {
+            if (session.expires) {
+              const expiresDate = session.expires instanceof Date 
+                ? session.expires 
+                : new Date(session.expires);
+                
+              if (isNaN(expiresDate.getTime())) {
+                session.expires = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+              } else {
+                session.expires = expiresDate;
+              }
+            } else {
+              session.expires = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+            }
+          },
+          beforeUpdate: (session: any) => {
+            if (session.expires) {
+              const expiresDate = session.expires instanceof Date 
+                ? session.expires 
+                : new Date(session.expires);
+                
+              if (isNaN(expiresDate.getTime())) {
+                session.expires = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+              } else {
+                session.expires = expiresDate;
+              }
+            }
+          }
+        }
+      }),
+      VerificationToken: sequelize.define("verification_tokens", {
+        identifier: {
+          type: DataTypes.STRING,
+          primaryKey: true
+        },
+        token: DataTypes.STRING,
+        expires: DataTypes.DATE
+      }, {
+        underscored: true,
+        timestamps: true
+      })
+    }
+  }) as any,
+
+  events: {
+    async signIn(message) { /* on successful sign in */ },
+    async signOut(message) { /* on signout */ },
+    async createUser(message) { /* user created */ },
+    async updateUser(message) { /* user updated - e.g. their email was verified */ },
+    async linkAccount(message) { /* account (e.g. GitHub) linked to a user */ },
+    async session(message) { /* session is active */ },
+  },
+
+  pages: {
+    signIn: '/login',
+    signOut: '/',
+    error: '/login',
+    verifyRequest: '/login',
+    newUser: '/'
+  },
+  
+  callbacks: {
+    /* on before signin */
+    async signIn({ user, account, profile, email, credentials }) {
+      return true
+    },
+    /* on redirect to another url */
+    async redirect({ url, baseUrl }) {
+      return baseUrl
+    },
+    /* on session retrival */
+    async session({ session, user, token }) {
+      return session
+    },
+    /* on JWT token creation or mutation */
+    async jwt({ token, user, account, profile, isNewUser }) {
+      return token
+    }
+  },
+})
