@@ -40,6 +40,10 @@ const handleSignOut = async () => {
 const handleSignIn = () => {
   router.push('/login')
 }
+
+onMounted(() => {
+  console.log(data.value)
+})
 </script>
 
 <style>

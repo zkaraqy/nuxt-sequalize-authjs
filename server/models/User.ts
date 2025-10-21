@@ -33,6 +33,7 @@ export class User extends Model<
     declare email: string | null
     declare emailVerified: Date | null
     declare image: string | null
+    declare password: string | null
     declare createdAt: CreationOptional<Date>
     declare updatedAt: CreationOptional<Date>
 
@@ -101,6 +102,10 @@ export class User extends Model<
             },
             image: {
                 type: DataTypes.TEXT
+            },
+            password: {
+                type: DataTypes.TEXT,
+                allowNull: true
             },
             createdAt: {
                 type: DataTypes.DATE,

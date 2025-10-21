@@ -6,8 +6,8 @@ definePageMeta({
 
 const { signIn } = useAuth()
 
-const username = ref('test')
-const password = ref('hunter2')
+const email = ref('')
+const password = ref('')
 const loading = ref(false)
 const error = ref<string | null>(null)
 
@@ -15,7 +15,7 @@ const signInWithProvider = async (provider: string) => {
   error.value = null
   loading.value = true
   try {
-    await signIn(provider)
+    await signIn(provider, { callbackUrl: '/' })
   } catch (err: any) {
     error.value = err?.message ?? 'Sign-in failed'
   } finally {
@@ -25,9 +25,27 @@ const signInWithProvider = async (provider: string) => {
 
 const signInWithCredentials = async () => {
   error.value = null
+  
+  // Validasi input
+  if (!email.value || !password.value) {
+    error.value = 'Email and password are required'
+    return
+  }
+  
   loading.value = true
   try {
-    await signIn('credentials', { username: username.value, password: password.value })
+    const result = await signIn('credentials', { 
+      email: email.value, 
+      password: password.value,
+      redirect: false
+    })
+    
+    if (result?.error) {
+      error.value = 'Invalid email or password'
+    } else {
+      // Redirect ke home jika berhasil
+      await navigateTo('/')
+    }
   } catch (err: any) {
     error.value = err?.message ?? 'Sign-in failed'
   } finally {
@@ -62,15 +80,15 @@ const signInWithCredentials = async () => {
 
         <div class="fields">
           <label class="field">
-            <span class="label-text">Username</span>
-            <input v-model="username" class="input" type="text" name="username" autocomplete="username" required
-              :disabled="loading" />
+            <span class="label-text">Email</span>
+            <input v-model="email" class="input" type="email" name="email" autocomplete="email" required
+              :disabled="loading" placeholder="Enter your email" />
           </label>
 
           <label class="field">
             <span class="label-text">Password</span>
             <input v-model="password" class="input" type="password" name="password" autocomplete="current-password"
-              required :disabled="loading" />
+              required :disabled="loading" placeholder="Enter your password" />
           </label>
 
           <button type="submit" class="btn btn--primary" :aria-busy="loading" :disabled="loading">

@@ -1,9 +1,12 @@
 import GoogleProvider from 'next-auth/providers/google'
+import CredentialsProvider from 'next-auth/providers/credentials'
 import { NuxtAuthHandler } from '#auth'
 import { config } from 'dotenv'
 import { sequelize } from '~~/server/plugins/sequelize.server'
 import SequelizeAdapter from "@auth/sequelize-adapter"
 import { DataTypes, UUIDV4 } from "sequelize"
+import bcrypt from 'bcryptjs'
+import { User } from '~~/server/models/User'
 
 config()
 export default NuxtAuthHandler({
@@ -21,8 +24,60 @@ export default NuxtAuthHandler({
           response_type: "code"
         }
       }
+    }),
+    // @ts-expect-error Use .default here for it to work during SSR.
+    CredentialsProvider.default({
+      name: 'Credentials',
+      credentials: {
+        email: { label: "Email", type: "email", placeholder: "email@example.com" },
+        password: { label: "Password", type: "password" }
+      },
+      async authorize(credentials: any) {
+        try {
+          // Validasi input
+          if (!credentials?.email || !credentials?.password) {
+            throw new Error('Email and password are required')
+          }
+
+          // Cari user berdasarkan email
+          const user = await User.findOne({
+            where: { email: credentials.email }
+          })
+
+          if (!user || !user.password) {
+            throw new Error('Invalid email or password')
+          }
+
+          // Verifikasi password
+          const isValidPassword = await bcrypt.compare(
+            credentials.password,
+            user.password
+          )
+
+          if (!isValidPassword) {
+            throw new Error('Invalid email or password')
+          }
+
+          // Return user object (tanpa password)
+          return {
+            id: user.id,
+            name: user.name,
+            email: user.email,
+            image: user.image,
+            emailVerified: user.emailVerified
+          }
+        } catch (error) {
+          console.error('Authorization error:', error)
+          return null
+        }
+      }
     })
   ],
+  session: {
+    // Gunakan JWT untuk credentials provider
+    strategy: 'jwt',
+    maxAge: 30 * 24 * 60 * 60, // 30 days
+  },
   adapter: SequelizeAdapter(sequelize, {
     synchronize: false,
     models: {
@@ -165,10 +220,24 @@ export default NuxtAuthHandler({
     },
     /* on session retrival */
     async session({ session, user, token }) {
+      // Untuk credentials provider, gunakan data dari token
+      if (session?.user && token) {
+        (session.user as any).id = token.sub
+        if (token.email) session.user.email = token.email as string
+        if (token.name) session.user.name = token.name as string
+        if (token.picture) session.user.image = token.picture as string
+      }
       return session
     },
     /* on JWT token creation or mutation */
     async jwt({ token, user, account, profile, isNewUser }) {
+      // Saat user pertama kali login (user object tersedia)
+      if (user) {
+        token.sub = user.id
+        token.email = user.email
+        token.name = user.name
+        token.picture = user.image
+      }
       return token
     }
   },
